@@ -1,0 +1,79 @@
+
+name: Hummer Kernel Smoke Test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/kernel-smoke.yml"
+      - "scripts/**"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build SM8750 Kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout CI repository
+        uses: actions/checkout@v4
+
+      - name: Free unnecessary disk space
+        shell: bash
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/share/boost
+          df -h /
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            bc flex bison cpio \
+            dwarves libssl-dev libelf-dev \
+            python3 curl git ccache
+
+      - name: Restore Clang cache
+        uses: actions/cache@v4
+        with:
+          path: ~/aosp-clang-r510928
+          key: clang-r510928-x86_64
+
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-sm8750-r510928-v1
+          restore-keys: |
+            ccache-sm8750-r510928-
+
+      - name: Build kernel
+        run: |
+          chmod +x scripts/ci-build-kernel.sh
+          bash scripts/ci-build-kernel.sh
+
+      - name: Show disk usage
+        if: always()
+        run: |
+          df -h /
+          du -sh .ccache 2>/dev/null || true
+
+      - name: Upload build result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hummer-kernel-smoke-test
+          path: |
+            build.log
+            output/Image
+            output/kernel.sha256
+            output/kernel.config
+          if-no-files-found: warn
+          retention-days: 3
